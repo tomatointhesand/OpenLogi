@@ -182,14 +182,12 @@ pub(crate) fn editor_scroll_list(
     id: &'static str,
     rows: impl IntoIterator<Item = impl IntoElement>,
 ) -> impl IntoElement {
-    v_flex().max_h(px(EDITOR_LIST_MAX_H)).child(
-        div()
+    v_flex().max_h(px(EDITOR_LIST_MAX_H)).child(div()
             .overflow_y_scrollbar()
             // Every list shares this call site, which is the default
             // scroll-state key; the caller's id keeps each list's position.
             .id(id)
-            .children(rows),
-    )
+            .children(rows))
 }
 
 /// `on_invalid` runs when Add is pressed on a blank path so the owner can set

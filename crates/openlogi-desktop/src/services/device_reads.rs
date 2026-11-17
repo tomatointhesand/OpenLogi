@@ -81,6 +81,10 @@ pub(crate) trait DeviceSetting: PartialEq + MaybeSend + MaybeSync + Sized + 'sta
         _confirms: Option<WriteId>,
     ) {
     }
+
+    /// Called after [`Self::changed`] went out, for what else the new reading
+    /// makes worth asking.
+    fn after_changed(_state: &mut AppState, _cx: &mut Context<AppState>) {}
 }
 
 impl DeviceSetting for DpiInfo {
@@ -380,6 +384,12 @@ impl DeviceSetting for OnboardState {
     fn changed(key: ConfigKey) -> StateEvent {
         StateEvent::OnboardChanged(key)
     }
+
+    /// Who owns the mouse may just have become known: a stored profile owns
+    /// it, so ask for the stages that profile holds.
+    fn after_changed(state: &mut AppState, cx: &mut Context<AppState>) {
+        state.request_current_profile_dpi().emit(cx);
+    }
 }
 
 pub(crate) struct DeviceRead<T: DeviceSetting> {
@@ -570,6 +580,7 @@ impl DeviceReads {
             if state.device_reads_mut().update(&observed_key, flight, load) {
                 T::answered(state, &observed_key, query_state, confirms);
                 cx.emit(T::changed(observed_key.clone()));
+                T::after_changed(state, cx);
             }
         });
         T::reads_mut(self).insert(

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use openlogi_core::hid::Dpi;
 use swr_core::{Runtime, SwrClient};
@@ -15,6 +15,8 @@ pub(super) struct PointerState {
     pub(super) refused_pointer_speeds: HashSet<ConfigKey>,
     /// Also holds a device whose write the agent could not deliver.
     pub(super) refused_force_sensing: HashSet<ConfigKey>,
+    /// Each mouse's stored-profile DPI stages: what it holds and the draft.
+    pub(super) profile_panels: HashMap<ConfigKey, super::profile_dpi::ProfilePanel>,
 }
 
 impl Default for PointerState {
@@ -24,6 +26,7 @@ impl Default for PointerState {
             reads: DeviceReads::default(),
             refused_pointer_speeds: HashSet::new(),
             refused_force_sensing: HashSet::new(),
+            profile_panels: HashMap::new(),
         }
     }
 }

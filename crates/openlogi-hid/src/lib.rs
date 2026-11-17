@@ -30,12 +30,13 @@ pub use openlogi_device::{backend, inventory, pairing, session, write};
 pub use hidpp::feature::FeatureType;
 pub use hidpp::feature::device_information::DeviceEntityType;
 pub use host::{
-    apply_litra, channel_pool, dump_features, dump_firmware_entities, dump_reprog_reporting,
-    enumerate, enumerate_hid_only, enumerate_standalone, get_dpi, get_dpi_info, get_onboard,
-    get_pointer_scaling, get_scroll_wheel_mode, get_sidetone, get_smartshift_status,
-    raw_feature_calls, read_battery_raw, read_litra_state, release_reprog_controls, set_dpi,
-    set_keyboard_color_with, set_pointer_scaling, set_scroll_resolution, set_sidetone,
-    set_smartshift, set_smartshift_sensitivity, set_smartshift_torque, toggle_smartshift,
-    walk_per_key_zones, watch_button_spy, watch_litra,
+    apply_litra, channel_pool, dump_features, dump_firmware_entities, dump_profile,
+    dump_reprog_reporting, enumerate, enumerate_hid_only, enumerate_standalone, get_dpi,
+    get_dpi_info, get_onboard, get_pointer_scaling, get_scroll_wheel_mode, get_sidetone,
+    get_smartshift_status, raw_feature_calls, read_battery_raw, read_litra_state,
+    release_reprog_controls, restore_profile, set_dpi, set_keyboard_color_with,
+    set_pointer_scaling, set_scroll_resolution, set_sidetone, set_smartshift,
+    set_smartshift_sensitivity, set_smartshift_torque, toggle_smartshift, walk_per_key_zones,
+    watch_button_spy, watch_litra, write_profile,
 };
 pub use probe_cache::FileProbeCacheStore;

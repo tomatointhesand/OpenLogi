@@ -45,6 +45,9 @@ pub use load::{
     BacklightLoad, DisableKeysLoad, DpiLoad, EasySwitchLoad, FnLockLoad, ForceSensingLoad,
     PointerSpeedLoad, ReportRateLoad, SidetoneLoad, SmartShiftLoad,
 };
+pub(crate) use profile_dpi::{
+    ProfileLoad, ProfilePanel, ProfileSave, active_stage, short_backup_path,
+};
 pub(crate) use receivers::{ReceiverSlot, ReceiverSlots, SlotOccupant};
 
 /// Result of confirming a SmartShift write by reading the value back.
@@ -100,6 +103,7 @@ mod onboard;
 mod os_layout;
 mod pointer;
 mod pointer_speed;
+mod profile_dpi;
 mod receivers;
 mod reconciliation;
 mod report_rate;

@@ -23,8 +23,9 @@ use openlogi_core::device::{
 use openlogi_core::hid::{
     BacklightChange, BacklightLevel, BacklightState, DeviceRoute, DisableKeysMask,
     DisableKeysState, Dpi, DpiInfo, EasySwitchHosts, FnLockState, ForceSensingInfo, HostSlot,
-    LightCommand, OnboardState, PairingError, PasskeyMethod, PointerSpeed, ReceiverSelector,
-    ReportRate, ReportRateInfo, ScrollWheelMode, SidetoneLevel, SmartShiftStatus, WriteError,
+    LightCommand, OnboardState, PairingError, PasskeyMethod, PointerSpeed, ProfileDpi,
+    ProfileDpiError, ProfileDpiSaved, ProfileIndex, ReceiverSelector, ReportRate, ReportRateInfo,
+    ScrollWheelMode, SidetoneLevel, SmartShiftStatus, WriteError,
 };
 use serde::{Deserialize, Serialize};
 pub use succession::Identity;
@@ -38,10 +39,10 @@ pub use succession::Identity;
 /// The note below covers the current version only; git history has the earlier
 /// ones.
 ///
-/// v49: `Capabilities::drag_hold` appended — Back/Forward can play a trackpad
-///      swipe while held and dragged.
-///      Explicit Easy-Switch slots reject the current-host sentinel `0xff`.
-pub const PROTOCOL_VERSION: u32 = 49;
+/// v50: `Agent::{read_profile_dpi, write_profile_dpi}` appended, with
+///      `ProfileDpi`, `ProfileDpiSaved` and `ProfileDpiError` — the DPI stages
+///      of a G-series mouse's onboard profile, read and saved.
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The agent hands a supervised helper the run token it will serve, so the
 /// helper knows which agent it belongs to before it has spoken to one. Absent
@@ -1054,4 +1055,25 @@ pub trait Agent {
     async fn microphone_indicator(
         previous: MicrophoneIndicatorObservation,
     ) -> MicrophoneIndicatorObservation;
+
+    /// Read the DPI stages stored in onboard profile `profile` of the mouse on
+    /// `route`. Read-only, and answered in either mode.
+    async fn read_profile_dpi(
+        route: DeviceRoute,
+        profile: ProfileIndex,
+    ) -> Result<ProfileDpi, ProfileDpiError>;
+    /// Save DPI `stages` (one to five) and the `default_stage` into onboard
+    /// profile `profile` of the mouse on `route`.
+    ///
+    /// This rewrites the mouse's flash. The agent refuses unless the mouse is
+    /// running its own profiles, only touches a profile sector the mouse
+    /// lists, keeps a backup file of the profile as it was before writing
+    /// (named in the answer), reads the write back and puts the original back
+    /// if it did not land.
+    async fn write_profile_dpi(
+        route: DeviceRoute,
+        profile: ProfileIndex,
+        stages: Vec<Dpi>,
+        default_stage: u8,
+    ) -> Result<ProfileDpiSaved, ProfileDpiError>;
 }

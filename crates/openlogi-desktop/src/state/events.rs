@@ -57,6 +57,8 @@ pub(crate) enum StateEvent {
     EasySwitchChanged(ConfigKey),
     DisableKeysChanged(ConfigKey),
     OnboardChanged(ConfigKey),
+    /// The DPI stages stored in the mouse's profile were read, edited or saved.
+    ProfileDpiChanged(ConfigKey),
     LightingChanged(ConfigKey),
     CameraChanged,
     #[cfg_attr(
@@ -93,6 +95,7 @@ impl StateEvent {
             | Self::EasySwitchChanged(key)
             | Self::DisableKeysChanged(key)
             | Self::OnboardChanged(key)
+            | Self::ProfileDpiChanged(key)
             | Self::LightingChanged(key)
             | Self::DeviceConfigChanged(key) => Some(key),
             Self::AgentChanged
@@ -241,6 +244,7 @@ impl AppState {
             | StateEvent::EasySwitchChanged(_)
             | StateEvent::DisableKeysChanged(_)
             | StateEvent::OnboardChanged(_)
+            | StateEvent::ProfileDpiChanged(_)
             | StateEvent::LightingChanged(_)
             | StateEvent::CameraChanged
             | StateEvent::CameraPermissionChanged

@@ -6558,6 +6558,7 @@ dependencies = [
 name = "openlogi-device"
 version = "0.9.1"
 dependencies = [
+ "async-trait",
  "futures-concurrency",
  "futures-lite",
  "openlogi-core",
@@ -6566,6 +6567,7 @@ dependencies = [
  "openlogi-hidpp",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
