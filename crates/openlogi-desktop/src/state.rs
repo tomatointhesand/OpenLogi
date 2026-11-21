@@ -45,6 +45,7 @@ pub use load::{
     OnboardLoad, PointerSpeedLoad, ReportRateLoad, SidetoneLoad, SmartShiftLoad,
 };
 pub(crate) use receivers::{ReceiverSlot, ReceiverSlots, SlotOccupant};
+pub(crate) use profile_dpi::{ProfileLoad, ProfilePanel, ProfileSave};
 
 /// Result of confirming a SmartShift write by reading the value back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +107,7 @@ mod os_layout;
 mod pointer;
 mod pointer_speed;
 mod receivers;
+mod profile_dpi;
 mod reconciliation;
 mod report_rate;
 mod scroll;
