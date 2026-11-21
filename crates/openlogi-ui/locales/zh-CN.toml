@@ -757,6 +757,7 @@ keyboard_lighting_description = "由 OpenLogi 在运行时应用，不保存在�
 custom_color = "自定义颜色"
 profile_led_stored = "OpenLogi 未运行时，鼠标会保持 %{color}，亮度 %{brightness}%。"
 profile_led_unsaved = "此颜色和亮度尚未保存到鼠标。"
+profile_led_needs_profile = "OpenLogi 控制鼠标时，鼠标显示自己的颜色。请在“指针”标签页中将其切换到配置文件，以便把颜色保存在鼠标上。"
 
 [action_ring]
 actions_ring = "操作环"

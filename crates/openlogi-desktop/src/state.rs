@@ -49,6 +49,7 @@ pub(crate) use profile_dpi::{
 };
 pub(crate) use receivers::{ReceiverSlot, ReceiverSlots, SlotOccupant};
 pub(crate) use profile_led::{LedLoad, LedPanel};
+pub(crate) use profile_led::{LedKeep, LedLoad, LedPanel};
 
 /// Result of confirming a SmartShift write by reading the value back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

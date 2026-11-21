@@ -757,6 +757,7 @@ keyboard_lighting_description = "OpenLogi の実行中に適用され、キー�
 custom_color = "カスタムカラー"
 profile_led_stored = "OpenLogi が動作していないとき、マウスは %{color}、明るさ %{brightness}% を保持します。"
 profile_led_unsaved = "この色と明るさはまだマウスに保存されていません。"
+profile_led_needs_profile = "OpenLogi が制御している間、マウスは本体の色を表示します。マウスに色を保存するには、ポインタータブでプロファイルに切り替えてください。"
 
 [action_ring]
 actions_ring = "アクションリング"

@@ -757,6 +757,7 @@ keyboard_lighting_description = "Brukes av OpenLogi mens det kjører, og lagres 
 custom_color = "Egendefinert farge"
 profile_led_stored = "Musen beholder %{color} med %{brightness} % lysstyrke når OpenLogi ikke kjører."
 profile_led_unsaved = "Denne fargen og lysstyrken er ikke lagret på musen ennå."
+profile_led_needs_profile = "Musen viser sin egen farge mens OpenLogi styrer den. Bytt til en profil i Peker-fanen for å lagre en farge på musen."
 
 [action_ring]
 actions_ring = "Handlingsring"
