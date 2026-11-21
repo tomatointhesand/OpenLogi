@@ -18,7 +18,8 @@ use hidpp::{
     protocol::DeviceIndex,
 };
 use openlogi_core::hid::{
-    Dpi, OnboardMode, ProfileDpi, ProfileDpiError, ProfileDpiSaved, ProfileIndex,
+    Dpi, OnboardMode, ProfileDpi, ProfileDpiError, ProfileDpiSaved, ProfileIndex, ProfileLed,
+    ProfileLedSaved,
 };
 
 pub use hidpp::feature::onboard_profiles::profile::{
@@ -126,6 +127,30 @@ fn dpi_of(profile: ProfileIndex, sector: &ProfileSector) -> ProfileDpi {
     }
 }
 
+/// The LED setting stored in a profile sector read from the mouse.
+pub fn profile_led(
+    profile: ProfileIndex,
+    bytes: &[u8],
+    sector_size: usize,
+) -> Result<ProfileLed, ProfileDpiError> {
+    let sector = ProfileSector::parse(bytes, sector_size)
+        .map_err(|error| ProfileDpiError::Unsupported(error.to_string()))?;
+    led_of(profile, &sector)
+}
+
+fn led_of(profile: ProfileIndex, sector: &ProfileSector) -> Result<ProfileLed, ProfileDpiError> {
+    match (sector.led_color(), sector.led_brightness()) {
+        (Some(color), Some(brightness)) => Ok(ProfileLed {
+            profile,
+            color,
+            brightness,
+        }),
+        _ => Err(ProfileDpiError::Unsupported(
+            "this profile's LED is not one fixed colour".to_owned(),
+        )),
+    }
+}
+
 /// Where and how a profile's DPI stages are saved.
 pub struct SaveTarget<'a> {
     /// The profile being saved.
@@ -144,6 +169,22 @@ pub struct SaveTarget<'a> {
     pub device_name: &'a str,
     /// The time, for the backup file's name.
     pub now_secs: u64,
+    /// The lowest and highest DPI the sensor reports, which every DPI stage
+    /// saved must lie within; `None` checks nothing. Only a DPI save reads it.
+    pub dpi_range: Option<(u16, u16)>,
+}
+
+/// Refuse any of `stages` outside `range`, the lowest and highest DPI the
+/// sensor reports; `None` checks nothing.
+pub fn check_dpi_range(stages: &[u16], range: Option<(u16, u16)>) -> Result<(), ProfileDpiError> {
+    if let Some((low, high)) = range
+        && let Some(outside) = stages.iter().find(|&&dpi| dpi < low || dpi > high)
+    {
+        return Err(ProfileDpiError::Invalid(format!(
+            "{outside} DPI is outside what the sensor supports ({low} to {high})"
+        )));
+    }
+    Ok(())
 }
 
 /// Save `stages` (one to five) and `default` into the profile `target` names.
@@ -159,6 +200,61 @@ pub async fn save_dpi_with(
     stages: &[Dpi],
     default: u8,
 ) -> Result<ProfileDpiSaved, ProfileDpiError> {
+    let raw: Vec<u16> = stages.iter().map(|stage| stage.into_inner()).collect();
+    check_dpi_range(&raw, target.dpi_range)?;
+    let (after, backup) = save_edit_with(memory, target, |parsed| {
+        parsed.with_dpi_stages(&raw, default)
+    })
+    .await?;
+    Ok(ProfileDpiSaved {
+        saved: dpi_of(target.profile, &after),
+        backup,
+    })
+}
+
+/// Save a fixed LED `color` and `brightness` (percent) into the profile
+/// `target` names, through the same guards as [`save_dpi_with`]. A profile
+/// whose LED is not one fixed colour is left alone.
+pub async fn save_led_with(
+    memory: &dyn ProfileMemory,
+    target: &SaveTarget<'_>,
+    color: [u8; 3],
+    brightness: u8,
+) -> Result<ProfileLedSaved, ProfileDpiError> {
+    // No HID++ lighting feature has a device-side brightness register (see
+    // `Rgb::scaled_by_brightness`): a stored profile has room for one RGB
+    // triple and nothing else, so brightness must be baked into that triple
+    // here, the same way the live write bakes it in before every send. A
+    // raw, unscaled `color` would store a brightness-100 look regardless of
+    // `brightness`, which is the profile LED silently not responding to a
+    // brightness change that this fixes.
+    let [r, g, b] = color;
+    let scaled = openlogi_core::color::Rgb::new(r, g, b)
+        .scaled_by_brightness(brightness)
+        .components();
+    let scaled = [scaled.0, scaled.1, scaled.2];
+    let (after, backup) = save_edit_with(memory, target, |parsed| {
+        parsed
+            .with_led_color(scaled)?
+            .with_led_brightness(brightness)
+    })
+    .await?;
+    Ok(ProfileLedSaved {
+        saved: led_of(target.profile, &after)?,
+        backup,
+    })
+}
+
+/// The shared guarded save: refuse host mode, read and parse the sector, work
+/// out the new bytes with `edit`, and (unless they equal the old) save a
+/// verified backup, write, read back and restore on a mismatch. Returns the
+/// profile as the mouse holds it afterwards and the backup file's path (empty
+/// when nothing was written).
+async fn save_edit_with(
+    memory: &dyn ProfileMemory,
+    target: &SaveTarget<'_>,
+    edit: impl FnOnce(&ProfileSector) -> Result<ProfileSector, ProfileError>,
+) -> Result<(ProfileSector, String), ProfileDpiError> {
     if target.mode == OnboardMode::Host {
         return Err(ProfileDpiError::HostMode);
     }
@@ -167,15 +263,9 @@ pub async fn save_dpi_with(
         .map_err(|error| ProfileDpiError::Device(memory_failure(&error)))?;
     let parsed = ProfileSector::parse(&current, target.sector_size)
         .map_err(|error| ProfileDpiError::Unsupported(error.to_string()))?;
-    let raw: Vec<u16> = stages.iter().map(|stage| stage.into_inner()).collect();
-    let new = parsed
-        .with_dpi_stages(&raw, default)
-        .map_err(edit_refusal)?;
+    let new = edit(&parsed).map_err(edit_refusal)?;
     if new == parsed {
-        return Ok(ProfileDpiSaved {
-            saved: dpi_of(target.profile, &parsed),
-            backup: String::new(),
-        });
+        return Ok((parsed, String::new()));
     }
 
     let backup = SectorBackup {
@@ -191,16 +281,24 @@ pub async fn save_dpi_with(
         .map_err(ProfileDpiError::BackupFailed)?;
     let path = path.display().to_string();
 
-    match profile_io::write_profile_sector(
+    match profile_io::write_profile_sector_if_unchanged(
         memory,
         target.sector,
         target.sector_size,
         target.listed,
+        &backup.bytes,
         &new,
     )
     .await
     {
         Ok(_) => {}
+        Err(error @ GuardedWriteError::Changed) => {
+            return Err(ProfileDpiError::Failed {
+                reason: error.to_string(),
+                restored: true,
+                backup: path,
+            });
+        }
         Err(GuardedWriteError::Refused(error)) => {
             return Err(ProfileDpiError::Unsupported(error.to_string()));
         }
@@ -229,15 +327,16 @@ pub async fn save_dpi_with(
             restored: false,
             backup: path.clone(),
         })?;
-    Ok(ProfileDpiSaved {
-        saved: profile_dpi(target.profile, &after, target.sector_size)?,
-        backup: path,
-    })
+    let after = ProfileSector::parse(&after, target.sector_size)
+        .map_err(|error| ProfileDpiError::Unsupported(error.to_string()))?;
+    Ok((after, path))
 }
 
 fn edit_refusal(error: ProfileError) -> ProfileDpiError {
     match error {
-        ProfileError::SplitAxes(_) => ProfileDpiError::Unsupported(error.to_string()),
+        ProfileError::SplitAxes(_) | ProfileError::LedNotFixed(_) | ProfileError::NoLedSetting => {
+            ProfileDpiError::Unsupported(error.to_string())
+        }
         other => ProfileDpiError::Invalid(other.to_string()),
     }
 }
@@ -279,6 +378,10 @@ pub async fn save_profile_dpi_on(
     let mode = mode_of(&onboard).await.map_err(ProfileDpiError::Device)?;
     let sector = sector_of(&entries, profile)?;
     let listed = listed_profile_sectors(&entries);
+    let capabilities = super::dpi::get_dpi_info_on(shared)
+        .await
+        .map_err(ProfileDpiError::Device)?
+        .capabilities;
     let target = SaveTarget {
         profile,
         sector,
@@ -288,8 +391,59 @@ pub async fn save_profile_dpi_on(
         backup_dir,
         device_name,
         now_secs,
+        dpi_range: Some((
+            capabilities.min().into_inner(),
+            capabilities.max().into_inner(),
+        )),
     };
     save_dpi_with(&*onboard, &target, stages, default).await
+}
+
+/// Read the stored LED setting of profile `profile` on an open channel.
+/// Read-only.
+pub async fn read_profile_led_on(
+    shared: &crate::SharedChannel,
+    profile: ProfileIndex,
+) -> Result<ProfileLed, ProfileDpiError> {
+    let (onboard, sector_size, entries) = open(shared.channel(), shared.device_index())
+        .await
+        .map_err(ProfileDpiError::Device)?;
+    let sector = sector_of(&entries, profile)?;
+    let bytes = profile_io::read_sector(&*onboard, sector, sector_size)
+        .await
+        .map_err(|error| ProfileDpiError::Device(memory_failure(&error)))?;
+    profile_led(profile, &bytes, sector_size)
+}
+
+/// Save a fixed LED `color` and `brightness` into profile `profile` on an open
+/// channel, through [`save_led_with`]'s guards.
+pub async fn save_profile_led_on(
+    shared: &crate::SharedChannel,
+    profile: ProfileIndex,
+    color: [u8; 3],
+    brightness: u8,
+    backup_dir: &Path,
+    device_name: &str,
+    now_secs: u64,
+) -> Result<ProfileLedSaved, ProfileDpiError> {
+    let (onboard, sector_size, entries) = open(shared.channel(), shared.device_index())
+        .await
+        .map_err(ProfileDpiError::Device)?;
+    let mode = mode_of(&onboard).await.map_err(ProfileDpiError::Device)?;
+    let sector = sector_of(&entries, profile)?;
+    let listed = listed_profile_sectors(&entries);
+    let target = SaveTarget {
+        profile,
+        sector,
+        sector_size,
+        listed: &listed,
+        mode,
+        backup_dir,
+        device_name,
+        now_secs,
+        dpi_range: None,
+    };
+    save_led_with(&*onboard, &target, color, brightness).await
 }
 
 fn sector_of(entries: &[ProfileEntry], profile: ProfileIndex) -> Result<u16, ProfileDpiError> {
@@ -511,7 +665,7 @@ mod tests {
     use async_trait::async_trait;
     use hidpp::feature::onboard_profiles::profile::crc16_ccitt;
     use hidpp::feature::onboard_profiles::profile_io::{CHUNK, MemoryError, ProfileMemory};
-    use openlogi_core::hid::{Dpi, ProfileDpiError};
+    use openlogi_core::hid::{Dpi, ProfileDpiError, ProfileLed};
 
     const SIZE: usize = 255;
 
@@ -538,6 +692,10 @@ mod tests {
         writes: Mutex<u32>,
         fail_writes: bool,
         open: Mutex<Option<(usize, usize)>>,
+        /// After this many reads the flash becomes these bytes, as when another
+        /// program writes the profile between two of our reads.
+        swap_after_reads: Mutex<Option<(u32, Vec<u8>)>>,
+        reads: Mutex<u32>,
     }
 
     impl Mouse {
@@ -547,6 +705,8 @@ mod tests {
                 writes: Mutex::new(0),
                 fail_writes: false,
                 open: Mutex::new(None),
+                swap_after_reads: Mutex::new(None),
+                reads: Mutex::new(0),
             }
         }
         fn bytes(&self) -> Vec<u8> {
@@ -560,6 +720,13 @@ mod tests {
     #[async_trait]
     impl ProfileMemory for Mouse {
         async fn read(&self, _sector: u16, offset: u16) -> Result<[u8; CHUNK], MemoryError> {
+            let mut reads = self.reads.lock().unwrap();
+            *reads += 1;
+            if let Some((after, bytes)) = self.swap_after_reads.lock().unwrap().as_ref()
+                && *reads == *after + 1
+            {
+                *self.flash.lock().unwrap() = bytes.clone();
+            }
             let flash = self.flash.lock().unwrap();
             let at = usize::from(offset);
             let mut chunk = [0; CHUNK];
@@ -606,6 +773,7 @@ mod tests {
             backup_dir: dir,
             device_name: "PRO 2 LIGHTSPEED",
             now_secs: 7,
+            dpi_range: None,
         }
     }
 
@@ -692,6 +860,64 @@ mod tests {
         }
         assert_eq!(mouse.write_count(), 0);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_profile_another_program_rewrote_meanwhile_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = sector_bytes([400, 800, 1600, 3200, 6000], 3);
+        let theirs = sector_bytes([500, 900, 1700, 3300, 6100], 1);
+        let mouse = Mouse::new(mine);
+        // our first full read is 16 chunks; the swap lands before the second
+        *mouse.swap_after_reads.lock().unwrap() = Some((16, theirs.clone()));
+        let error = block_on(save_dpi_with(
+            &mouse,
+            &save_args(dir.path()),
+            &dpis(&[800, 3200]),
+            0,
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(&error, ProfileDpiError::Failed { reason, restored: true, .. }
+                if reason.contains("changed")),
+            "{error:?}"
+        );
+        assert_eq!(mouse.write_count(), 0);
+        assert_eq!(mouse.bytes(), theirs);
+    }
+
+    #[test]
+    fn stages_outside_the_sensors_range_are_refused_before_any_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = Mouse::new(sector_bytes([400, 800, 1600, 3200, 6000], 3));
+        let mut target = save_args(dir.path());
+        target.dpi_range = Some((100, 32_000));
+        for stages in [dpis(&[800, 32_001]), dpis(&[99, 800]), dpis(&[65_535])] {
+            let error = block_on(save_dpi_with(&mouse, &target, &stages, 0)).unwrap_err();
+            assert!(
+                matches!(&error, ProfileDpiError::Invalid(text)
+                    if text.contains("100") && text.contains("32000")),
+                "{stages:?}: {error:?}"
+            );
+        }
+        assert_eq!(mouse.write_count(), 0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn no_known_range_checks_nothing() {
+        assert_eq!(check_dpi_range(&[65_535], None), Ok(()));
+        assert!(check_dpi_range(&[65_535], Some((100, 32_000))).is_err());
+    }
+
+    #[test]
+    fn stages_at_the_edges_of_the_sensors_range_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = Mouse::new(sector_bytes([400, 800, 1600, 3200, 6000], 3));
+        let mut target = save_args(dir.path());
+        target.dpi_range = Some((100, 32_000));
+        let saved = block_on(save_dpi_with(&mouse, &target, &dpis(&[100, 32_000]), 1)).unwrap();
+        assert_eq!(saved.saved.stages, dpis(&[100, 32_000]));
     }
 
     #[test]
@@ -802,5 +1028,114 @@ mod tests {
             profile_dpi(index(1), &[0xff; SIZE], SIZE),
             Err(ProfileDpiError::Unsupported(_))
         ));
+    }
+
+    // -- the stored LED ---------------------------------------------------
+
+    /// `sector_bytes` with the LED set to one fixed colour at `brightness`.
+    fn lit_sector(color: [u8; 3], brightness: u8) -> Vec<u8> {
+        let mut bytes = sector_bytes([800, 3200, 0, 0, 0], 0);
+        bytes[0xd0] = 1;
+        bytes[0xd1..0xd4].copy_from_slice(&color);
+        bytes[0xd8] = brightness;
+        let end = SIZE - 2;
+        let crc = crc16_ccitt(&bytes[..end]);
+        bytes[end..].copy_from_slice(&crc.to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_stored_led_is_read_back_as_colour_and_brightness() {
+        assert_eq!(
+            profile_led(index(1), &lit_sector([1, 2, 3], 40), SIZE),
+            Ok(ProfileLed {
+                profile: index(1),
+                color: [1, 2, 3],
+                brightness: 40
+            })
+        );
+    }
+
+    #[test]
+    fn a_profile_whose_led_is_not_one_fixed_colour_cannot_be_read_as_one() {
+        assert!(matches!(
+            profile_led(index(1), &sector_bytes([800, 0, 0, 0, 0], 0), SIZE),
+            Err(ProfileDpiError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn a_new_led_is_written_read_back_and_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = lit_sector([0x94, 0xe6, 0xff], 0);
+        let mouse = Mouse::new(original.clone());
+        let saved = block_on(save_led_with(
+            &mouse,
+            &save_args(dir.path()),
+            [0, 255, 0],
+            30,
+        ))
+        .unwrap();
+        // brightness is baked into the stored colour: 255 * 30% = 76
+        assert_eq!(saved.saved.color, [0, 76, 0]);
+        assert_eq!(saved.saved.brightness, 30);
+        let now = ProfileSector::parse(&mouse.bytes(), SIZE).unwrap();
+        assert_eq!(now.led_color(), Some([0, 76, 0]));
+        // the DPI stages are untouched
+        assert_eq!(now.dpi_stages(), [800, 3200, 0, 0, 0]);
+        let backup =
+            super::super::profile_backup::load_backup(std::path::Path::new(&saved.backup)).unwrap();
+        assert_eq!(backup.bytes, original);
+    }
+
+    #[test]
+    fn an_unchanged_led_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        // the sector holds the colour already scaled by its brightness
+        let mouse = Mouse::new(lit_sector([10, 20, 30], 50));
+        let saved = block_on(save_led_with(
+            &mouse,
+            &save_args(dir.path()),
+            [20, 40, 60],
+            50,
+        ))
+        .unwrap();
+        assert_eq!(saved.backup, "");
+        assert_eq!(mouse.write_count(), 0);
+    }
+
+    #[test]
+    fn the_led_is_not_saved_in_host_mode_or_over_another_effect() {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = Mouse::new(lit_sector([5, 6, 7], 20));
+        let mut target = save_args(dir.path());
+        target.mode = OnboardMode::Host;
+        assert_eq!(
+            block_on(save_led_with(&mouse, &target, [1, 1, 1], 5)).unwrap_err(),
+            ProfileDpiError::HostMode
+        );
+        let other = Mouse::new(sector_bytes([800, 3200, 0, 0, 0], 0));
+        let error =
+            block_on(save_led_with(&other, &save_args(dir.path()), [1, 1, 1], 5)).unwrap_err();
+        assert!(
+            matches!(error, ProfileDpiError::Unsupported(_)),
+            "{error:?}"
+        );
+        assert_eq!(mouse.write_count() + other.write_count(), 0);
+    }
+
+    #[test]
+    fn a_brightness_above_a_hundred_is_refused_before_any_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = Mouse::new(lit_sector([5, 6, 7], 20));
+        let error = block_on(save_led_with(
+            &mouse,
+            &save_args(dir.path()),
+            [5, 6, 7],
+            101,
+        ))
+        .unwrap_err();
+        assert!(matches!(error, ProfileDpiError::Invalid(_)), "{error:?}");
+        assert_eq!(mouse.write_count(), 0);
     }
 }

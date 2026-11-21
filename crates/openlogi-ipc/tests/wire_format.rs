@@ -53,9 +53,9 @@ use openlogi_core::hid::{
     DpiInfo, EasySwitchHosts, EasySwitchSlot, FnLockState, ForceSensingInfo, HidppFeatureErrorKind,
     HidppOperation, HostConnection, HostOsInfo, HostOsKind, HostSlot, LightCommand, OnboardMode,
     OnboardProfile, OnboardState, PasskeyMethod, ProfileDpi, ProfileDpiError, ProfileDpiSaved,
-    ProfileIndex, ReceiverSelector, ReportRate, ReportRateInfo, ScrollReportingTarget,
-    ScrollWheelMode, SidetoneLevel, SmartShiftAutoDisengage, SmartShiftMode, SmartShiftStatus,
-    SmartShiftThreshold, TunableTorque, WriteError,
+    ProfileIndex, ProfileLed, ProfileLedSaved, ReceiverSelector, ReportRate, ReportRateInfo,
+    ScrollReportingTarget, ScrollWheelMode, SidetoneLevel, SmartShiftAutoDisengage, SmartShiftMode,
+    SmartShiftStatus, SmartShiftThreshold, TunableTorque, WriteError,
 };
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, ActionRingPresentation, ActionRingSessionId,
@@ -1108,6 +1108,43 @@ fn profile_dpi() {
             backup: "b".into(),
         },
         "070172010162",
+    );
+}
+
+#[test]
+fn profile_led() {
+    let route = DeviceRoute::Bolt {
+        receiver_uid: "F00DCAFE".into(),
+        slot: 1,
+    };
+    assert_wire(
+        &AgentRequest::ReadProfileLed {
+            route: route.clone(),
+            profile: ProfileIndex::new(1).unwrap(),
+        },
+        "3d000846303044434146450101",
+    );
+    assert_wire(
+        &AgentRequest::WriteProfileLed {
+            route,
+            profile: ProfileIndex::new(1).unwrap(),
+            color: [1, 2, 3],
+            brightness: 30,
+        },
+        "3e0008463030444341464501010102031e",
+    );
+    let stored = ProfileLed {
+        profile: ProfileIndex::new(1).unwrap(),
+        color: [1, 2, 3],
+        brightness: 30,
+    };
+    assert_wire(&stored, "010102031e");
+    assert_wire(
+        &ProfileLedSaved {
+            saved: stored,
+            backup: "b".into(),
+        },
+        "010102031e0162",
     );
 }
 

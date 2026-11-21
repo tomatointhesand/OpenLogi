@@ -389,6 +389,7 @@ impl DeviceSetting for OnboardState {
     /// it, so ask for the stages that profile holds.
     fn after_changed(state: &mut AppState, cx: &mut Context<AppState>) {
         state.request_current_profile_dpi().emit(cx);
+        state.request_current_profile_led().emit(cx);
     }
 }
 

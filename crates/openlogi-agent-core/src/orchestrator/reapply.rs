@@ -12,6 +12,7 @@ use tracing::debug;
 use crate::hardware::{VolatileMouseSettings, write_pointer_speed_in_background};
 use crate::pointer_speed::{SavedSpeed, SpeedWrite};
 use crate::watchers::inventory::InventoryRefreshKind;
+use openlogi_core::binding::GamingLayout;
 
 use super::devices::{
     FollowerCookieState, FollowerCookieWrite, RECONNECT_REAPPLY_CONFIRM_RETRIES,
@@ -315,7 +316,15 @@ impl Orchestrator {
         // A disabled entry is re-applied too: it writes black, and a device
         // whose firmware powers its lighting back on would otherwise ignore the
         // user's "off" after every reconnect.
-        if let Some(lighting) = device.and_then(|d| d.effective_lighting(&route_key)) {
+        // A mouse running a stored profile shows that profile's colour; the
+        // saved host colour waits until the mouse is back under OpenLogi.
+        let profile_lit = self
+            .config
+            .device(key)
+            .profile_owns_lighting(GamingLayout::for_model_key(&dev.model_key));
+        if !profile_lit
+            && let Some(lighting) = device.and_then(|d| d.effective_lighting(&route_key))
+        {
             crate::hardware::set_lighting_in_background(self.shared.device(&route), lighting);
         }
         if let Some(fn_lock) = configured_fn_lock(&self.config, dev) {

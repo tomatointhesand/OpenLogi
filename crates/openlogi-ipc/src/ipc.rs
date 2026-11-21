@@ -24,8 +24,8 @@ use openlogi_core::hid::{
     BacklightChange, BacklightLevel, BacklightState, DeviceRoute, DisableKeysMask,
     DisableKeysState, Dpi, DpiInfo, EasySwitchHosts, FnLockState, ForceSensingInfo, HostSlot,
     LightCommand, OnboardState, PairingError, PasskeyMethod, PointerSpeed, ProfileDpi,
-    ProfileDpiError, ProfileDpiSaved, ProfileIndex, ReceiverSelector, ReportRate, ReportRateInfo,
-    ScrollWheelMode, SidetoneLevel, SmartShiftStatus, WriteError,
+    ProfileDpiError, ProfileDpiSaved, ProfileIndex, ProfileLed, ProfileLedSaved, ReceiverSelector,
+    ReportRate, ReportRateInfo, ScrollWheelMode, SidetoneLevel, SmartShiftStatus, WriteError,
 };
 use serde::{Deserialize, Serialize};
 pub use succession::Identity;
@@ -42,6 +42,9 @@ pub use succession::Identity;
 /// v50: `Agent::{read_profile_dpi, write_profile_dpi}` appended, with
 ///      `ProfileDpi`, `ProfileDpiSaved` and `ProfileDpiError` — the DPI stages
 ///      of a G-series mouse's onboard profile, read and saved.
+///      `Agent::{read_profile_led, write_profile_led}` appended after them, with
+///      `ProfileLed` and `ProfileLedSaved` — its fixed LED colour and
+///      brightness.
 pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The agent hands a supervised helper the run token it will serve, so the
@@ -1076,4 +1079,20 @@ pub trait Agent {
         stages: Vec<Dpi>,
         default_stage: u8,
     ) -> Result<ProfileDpiSaved, ProfileDpiError>;
+    /// Read the fixed LED colour and brightness stored in onboard profile
+    /// `profile` of the mouse on `route`. Read-only, and answered in either
+    /// mode; refused when the profile's LED is not one fixed colour.
+    async fn read_profile_led(
+        route: DeviceRoute,
+        profile: ProfileIndex,
+    ) -> Result<ProfileLed, ProfileDpiError>;
+    /// Save a fixed LED `color` (red, green, blue) and `brightness` (percent,
+    /// 0 to 100) into onboard profile `profile` of the mouse on `route`, with
+    /// every guard [`Agent::write_profile_dpi`] has.
+    async fn write_profile_led(
+        route: DeviceRoute,
+        profile: ProfileIndex,
+        color: [u8; 3],
+        brightness: u8,
+    ) -> Result<ProfileLedSaved, ProfileDpiError>;
 }

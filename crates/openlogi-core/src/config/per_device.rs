@@ -177,6 +177,17 @@ impl DeviceConfig {
         needs_host.then_some(OnboardMemory::Off)
     }
 
+    /// Whether a stored profile runs the mouse, and so keeps its own LED
+    /// colour: the profile's colour shows until the user keeps another one in
+    /// it, so OpenLogi writes no colour of its own meanwhile.
+    #[must_use]
+    pub fn profile_owns_lighting(&self, layout: Option<&GamingLayout>) -> bool {
+        matches!(
+            self.effective_onboard_memory(layout),
+            Some(OnboardMemory::Profile(_))
+        )
+    }
+
     /// Shrinking drops every grid binding on a removed page, so a page re-added
     /// later starts empty instead of resurrecting old keys.
     pub fn set_keypad_pages(&mut self, last: KeypadPage) {

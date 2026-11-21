@@ -539,12 +539,11 @@ impl DeviceOp {
         } = self.access;
         let route = self.route.clone();
         let color = if lighting.enabled {
-            let (r, g, b) = lighting.color.components();
-            let scale = |c: u8| {
-                u8::try_from(u16::from(c) * u16::from(lighting.brightness.into_inner()) / 100)
-                    .unwrap_or(c)
-            };
-            Rgb::new(scale(r), scale(g), scale(b))
+            let (r, g, b) = lighting
+                .color
+                .scaled_by_brightness(lighting.brightness.into_inner())
+                .components();
+            Rgb::new(r, g, b)
         } else {
             Rgb::new(0, 0, 0)
         };

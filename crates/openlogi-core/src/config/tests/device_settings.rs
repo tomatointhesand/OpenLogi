@@ -1157,3 +1157,27 @@ fn gshift_is_held_only_by_a_plain_binding() {
     });
     assert!(cfg.device(&ConfigKey::legacy_model("g502")).uses_gshift());
 }
+
+#[test]
+fn a_stored_profile_owns_the_lighting_only_while_it_runs_the_mouse() {
+    let layout = Some(&G502_LIGHTSPEED);
+    let key = ConfigKey::legacy_model("g502");
+    let mut cfg = Config::default();
+    assert!(!cfg.device(&key).profile_owns_lighting(layout));
+
+    cfg.edit_device(&key, |device| {
+        device.onboard_memory = Some(OnboardMemory::Off);
+    });
+    assert!(!cfg.device(&key).profile_owns_lighting(layout));
+
+    cfg.edit_device(&key, |device| {
+        device.onboard_memory = Some(OnboardMemory::Profile(
+            crate::hid::ProfileIndex::new(1).unwrap(),
+        ));
+    });
+    assert!(cfg.device(&key).profile_owns_lighting(layout));
+    assert!(
+        !cfg.device(&ConfigKey::legacy_model("other"))
+            .profile_owns_lighting(layout)
+    );
+}

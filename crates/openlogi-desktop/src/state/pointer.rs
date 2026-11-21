@@ -17,6 +17,8 @@ pub(super) struct PointerState {
     pub(super) refused_force_sensing: HashSet<ConfigKey>,
     /// Each mouse's stored-profile DPI stages: what it holds and the draft.
     pub(super) profile_panels: HashMap<ConfigKey, super::profile_dpi::ProfilePanel>,
+    /// Each mouse's stored LED setting, once asked for.
+    pub(super) led_panels: HashMap<ConfigKey, super::profile_led::LedPanel>,
 }
 
 impl Default for PointerState {
@@ -27,6 +29,7 @@ impl Default for PointerState {
             refused_pointer_speeds: HashSet::new(),
             refused_force_sensing: HashSet::new(),
             profile_panels: HashMap::new(),
+            led_panels: HashMap::new(),
         }
     }
 }

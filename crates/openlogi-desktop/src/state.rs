@@ -48,6 +48,7 @@ pub use load::{
 pub(crate) use profile_dpi::{
     ProfileLoad, ProfilePanel, ProfileSave, active_stage, short_backup_path,
 };
+pub(crate) use profile_led::{LedKeep, LedLoad, LedPanel};
 pub(crate) use receivers::{ReceiverSlot, ReceiverSlots, SlotOccupant};
 
 /// Result of confirming a SmartShift write by reading the value back.
@@ -104,6 +105,7 @@ mod os_layout;
 mod pointer;
 mod pointer_speed;
 mod profile_dpi;
+mod profile_led;
 mod receivers;
 mod reconciliation;
 mod report_rate;
