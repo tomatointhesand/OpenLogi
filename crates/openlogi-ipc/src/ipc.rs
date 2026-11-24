@@ -25,7 +25,8 @@ use openlogi_core::hid::{
     DisableKeysState, Dpi, DpiInfo, EasySwitchHosts, FnLockState, ForceSensingInfo, HostSlot,
     LightCommand, OnboardState, PairingError, PasskeyMethod, PointerSpeed, ProfileDpi,
     ProfileDpiError, ProfileDpiSaved, ProfileIndex, ProfileLed, ProfileLedSaved, ReceiverSelector,
-    ReportRate, ReportRateInfo, ScrollWheelMode, SidetoneLevel, SmartShiftStatus, WriteError,
+    ReportRate, ReportRateInfo, ReportRateSaved, ScrollWheelMode, SidetoneLevel, SmartShiftStatus,
+    WriteError,
 };
 use serde::{Deserialize, Serialize};
 pub use succession::Identity;
@@ -44,7 +45,10 @@ pub use succession::Identity;
 ///      of a G-series mouse's onboard profile, read and saved.
 ///      `Agent::{read_profile_led, write_profile_led}` appended after them, with
 ///      `ProfileLed` and `ProfileLedSaved` — its fixed LED colour and
-///      brightness.
+///      brightness. `Agent::write_profile_report_rate` appended after those,
+///      with `ReportRateSaved` — saving a report rate into the profile, which
+///      `0x8061` refuses outright while the profile is in control. No matching
+///      read: `Agent::read_report_rate` already reflects the profile's rate.
 pub const PROTOCOL_VERSION: u32 = 50;
 
 /// The agent hands a supervised helper the run token it will serve, so the
@@ -1095,4 +1099,15 @@ pub trait Agent {
         color: [u8; 3],
         brightness: u8,
     ) -> Result<ProfileLedSaved, ProfileDpiError>;
+    /// Save `rate` into onboard profile `profile` of the mouse on `route`,
+    /// with every guard [`Agent::write_profile_dpi`] has. There is no
+    /// `read_profile_report_rate`: [`Agent::read_report_rate`] already
+    /// answers it, since `0x8061`'s live report rate reflects the profile's
+    /// whenever the profile is in control — which is also why this exists:
+    /// `0x8061`'s own write is refused outright in that mode.
+    async fn write_profile_report_rate(
+        route: DeviceRoute,
+        profile: ProfileIndex,
+        rate: ReportRate,
+    ) -> Result<ReportRateSaved, ProfileDpiError>;
 }
